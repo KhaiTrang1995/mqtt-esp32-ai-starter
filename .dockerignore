@@ -1,0 +1,11 @@
+mosquitto/
+data_logs/
+__pycache__/
+*.pyc
+.git
+.gitignore
+README.md
+*.asm
+*.ino
+*.png
+*.pdf

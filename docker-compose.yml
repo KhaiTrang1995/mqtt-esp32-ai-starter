@@ -1,0 +1,76 @@
+# ============================================================
+# Docker Compose - MQTT IoT Stack
+# Bao gồm: Mosquitto Broker + Python Subscriber (broker.py)
+#
+# Sử dụng:
+#   docker-compose up -d              # Khởi chạy tất cả
+#   docker-compose up -d mosquitto    # Chỉ chạy MQTT broker
+#   docker-compose logs -f subscriber # Xem log subscriber
+#   docker-compose down               # Dừng tất cả
+# ============================================================
+
+services:
+  # ----------------------------------------
+  # MQTT Broker - Mosquitto (thay thế HiveMQ public)
+  # Chạy broker riêng để kiểm soát hoàn toàn
+  # ----------------------------------------
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mqtt-broker
+    ports:
+      - "1883:1883"     # MQTT default
+      - "9001:9001"     # WebSocket (cho dashboard web)
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -t '$$SYS/#' -C 1 -W 3 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ----------------------------------------
+  # Python Subscriber + AI Prediction
+  # ----------------------------------------
+  subscriber:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mqtt-subscriber
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    environment:
+      - MQTT_BROKER=mosquitto        # Trỏ vào container mosquitto
+      - MQTT_PORT=1883
+      - STOP_THRESHOLD=0.5
+      - STOP_TIME_LIMIT=5
+      - AI_WINDOW_SIZE=20
+      - DATA_LOG_DIR=/app/data_logs
+      # Uncomment để bật alert Telegram:
+      # - TELEGRAM_BOT_TOKEN=your_token
+      # - TELEGRAM_CHAT_ID=your_chat_id
+    volumes:
+      - ./data_logs:/app/data_logs   # Persist CSV logs ra host
+    restart: unless-stopped
+
+  # ----------------------------------------
+  # Simulator (chỉ dùng khi test, không auto-start)
+  # docker-compose run --rm simulator --scenario jam
+  # ----------------------------------------
+  simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mqtt-simulator
+    entrypoint: ["python", "simulator.py"]
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    environment:
+      - MQTT_BROKER=mosquitto
+      - MQTT_PORT=1883
+    profiles:
+      - test   # Chỉ chạy khi: docker-compose --profile test up simulator
